@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase, Contact, Deal, Activity, Profile } from './lib/supabase'
 import { withRetry } from './lib/fetchRetry'
+import { fetchAllContacts } from './lib/fetchContacts'
 import Dashboard from './components/Dashboard'
 import KanbanBoard from './components/KanbanBoard'
 import PipelineList from './components/PipelineList'
@@ -80,7 +81,7 @@ function TeamView({ onOpenLeads, onPreview }: { onOpenLeads: (repId: string) => 
     try {
       const [profilesRes, contactsRes] = await Promise.all([
         supabase.from('profiles').select('*').eq('role', 'sales_rep'),
-        supabase.from('contacts').select('*'),
+        fetchAllContacts(),
       ])
       if (profilesRes.error) console.error('Team-Profile-Fehler:', profilesRes.error)
       if (contactsRes.error) console.error('Team-Kontakte-Fehler:', contactsRes.error)
@@ -240,7 +241,7 @@ export default function App() {
   }, [user])
 
   const fetchContacts = useCallback(async () => {
-    const { data, error } = await withRetry(() => supabase.from('contacts').select('*').order('created_at', { ascending: false }))
+    const { data, error } = await fetchAllContacts()
     // Bei Verbindungsfehler alte Liste behalten statt alles auf 0 zu setzen
     if (error) { console.error('Kontakte-Fehler:', error); setFetchError('Verbindung wackelt – Liste nicht aktualisiert. ' + error.message) }
     else { setFetchError(null); if (data) setContacts(data as Contact[]) }
