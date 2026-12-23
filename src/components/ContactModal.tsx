@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase, Contact, Profile } from '../lib/supabase'
 import { useEscape } from '../lib/useEscape'
+import { shopAnswers } from '../lib/shopAnswers'
 import NotReachedMail from './NotReachedMail'
 import QuotePanel, { QUOTE_EARLY_STATUSES } from './QuotePanel'
 import { X, Save, Trash2, UserMinus } from 'lucide-react'
@@ -129,6 +130,7 @@ export default function ContactModal({ contact, onClose, onSave }: Props) {
 
           {contact && (contact.verwendungszweck || contact.startzeitpunkt || contact.produkt) && (() => {
             const is3d = !!contact.produkt?.includes('3D Modellierung')
+            const shop = shopAnswers(contact.verwendungszweck)
             return (
               <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -137,7 +139,13 @@ export default function ContactModal({ contact, onClose, onSave }: Props) {
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${is3d ? 'bg-violet-100 text-violet-700' : 'bg-white text-ink-500 border border-ink-100'}`}>{contact.produkt}</span>
                   )}
                 </div>
-                {contact.verwendungszweck && (
+                {shop?.map(a => (
+                  <div key={a.question}>
+                    <p className="text-xs text-ink-400">{a.question}</p>
+                    <p className="text-sm font-semibold text-ink-900">{a.answer}</p>
+                  </div>
+                ))}
+                {!shop && contact.verwendungszweck && (
                   <div>
                     <p className="text-xs text-ink-400">{is3d ? 'Was soll in 3D visualisiert werden?' : 'Wofür wird das Video gebraucht?'}</p>
                     <p className="text-sm font-semibold text-ink-900">{contact.verwendungszweck}</p>
