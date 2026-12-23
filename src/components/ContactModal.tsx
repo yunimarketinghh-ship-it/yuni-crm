@@ -80,7 +80,10 @@ export default function ContactModal({ contact, onClose, onSave }: Props) {
       assigned_to: form.assigned_to || null,
     }
     if (contact) {
-      const { error } = await supabase.from('contacts').update(payload).eq('id', contact.id)
+      // Unveränderte Notizen nicht mitschicken, sonst überschreibt ein alter Stand neuere Kommentare des Vertrieblers
+      const { notes, ...rest } = payload
+      const notesChanged = form.notes !== (contact.notes || '')
+      const { error } = await supabase.from('contacts').update(notesChanged ? { ...rest, notes } : rest).eq('id', contact.id)
       if (error) { setError(error.message); setSaving(false); return }
     } else {
       const { error } = await supabase.from('contacts').insert({ ...payload, id: crypto.randomUUID() })

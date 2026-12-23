@@ -183,6 +183,8 @@ export default function PipelineList({ contacts, onRefresh, onSelectContact, ini
   // ── Supabase actions ─────────────────────────────────────────────────────────
   const saveNote = async (id: string, value: string) => {
     setEditingNote(null)
+    // Nur angeklickt, nichts geändert: nicht speichern, sonst überschreibt ein alter Stand neuere Kommentare
+    if (value === (contacts.find(c => c.id === id)?.notes || '')) return
     await supabase.from('contacts').update({ notes: value }).eq('id', id)
     onRefresh()
   }

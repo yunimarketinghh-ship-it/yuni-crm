@@ -18,6 +18,19 @@ const STATUS_LABELS: Record<string, { label: string; color: string; activeColor:
   verloren: { label: 'Verloren', color: 'bg-red-50 text-red-500', activeColor: 'bg-red-500 text-white', icon: <X className="w-3 h-3" /> },
 }
 
+const formatStamp = (d: Date) => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+
+// Notizen am Lead ohne die Einträge, die schon im Verlauf stehen. Übrig bleibt z. B., was der Admin eingetragen hat.
+function notesOutsideLog(notes: string | null, activities: Activity[]): string {
+  let rest = notes || ''
+  for (const act of activities) {
+    if (act.type !== 'note' || !act.text) continue
+    const text = act.text.replace(/ \(Status: [^()]*\)$/, '')
+    rest = rest.replace(`[${formatStamp(new Date(act.created_at))}] ${text}`, () => '')
+  }
+  return rest.replace(/\n{2,}/g, '\n').trim()
+}
+
 // ─── ContactDetail ───────────────────────────────────────────────────────────
 interface ContactDetailProps {
   contact: Contact
@@ -29,6 +42,7 @@ interface ContactDetailProps {
 function ContactDetail({ contact, onClose, onUpdated, userId }: ContactDetailProps) {
   useEscape(onClose)
   const [activities, setActivities] = useState<Activity[]>([])
+  const [notes, setNotes] = useState(contact.notes)
   const [note, setNote] = useState('')
   const [status, setStatus] = useState(contact.pipeline_status || 'lead')
   const [saving, setSaving] = useState(false)
@@ -54,9 +68,19 @@ function ContactDetail({ contact, onClose, onUpdated, userId }: ContactDetailPro
     setActivities(data || [])
   }, [contact.id])
 
+  // Notizen frisch laden: die Liste kann älter sein als der letzte Kommentar des Admins
+  const fetchNotes = useCallback(async () => {
+    const { data, error } = await supabase.from('contacts').select('notes').eq('id', contact.id).single()
+    if (!error && data) setNotes(data.notes)
+    return { data, error }
+  }, [contact.id])
+
   useEffect(() => {
     fetchActivities()
-  }, [fetchActivities])
+    fetchNotes()
+  }, [fetchActivities, fetchNotes])
+
+  const teamNotes = notesOutsideLog(notes, activities)
 
   const [originalStatus, setOriginalStatus] = useState(contact.pipeline_status || 'lead')
   const statusChanged = status !== originalStatus
@@ -70,6 +94,13 @@ function ContactDetail({ contact, onClose, onUpdated, userId }: ContactDetailPro
     const update: { pipeline_status?: string; notes?: string } = {}
     if (statusChanged) update.pipeline_status = status
     if (text) {
+      // Aktuellen Stand holen, damit zwischenzeitliche Kommentare nicht überschrieben werden
+      const current = await fetchNotes()
+      if (current.error || !current.data) {
+        setSaving(false)
+        alert('Notiz konnte nicht gespeichert werden: ' + (current.error?.message || 'Lead nicht gefunden'))
+        return
+      }
       const { error } = await supabase.from('activities').insert({
         id: crypto.randomUUID(),
         contact_id: contact.id,
@@ -83,8 +114,7 @@ function ContactDetail({ contact, onClose, onUpdated, userId }: ContactDetailPro
         return
       }
       // Notiz zusätzlich am Lead speichern, damit sie in der Telefonliste (Spalte Notiz) sichtbar ist
-      const stamp = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
-      update.notes = `[${stamp}] ${text}` + (contact.notes ? `\n${contact.notes}` : '')
+      update.notes = `[${formatStamp(new Date())}] ${text}` + (current.data.notes ? `\n${current.data.notes}` : '')
     }
     const { error } = await supabase.from('contacts').update(update).eq('id', contact.id)
     if (error) {
@@ -162,6 +192,16 @@ function ContactDetail({ contact, onClose, onUpdated, userId }: ContactDetailPro
               </div>
             )}
           </div>
+
+          {/* Notizen am Lead, z. B. vom Admin */}
+          {teamNotes && (
+            <div>
+              <p className="label uppercase tracking-wider">Notizen</p>
+              <div className="p-3.5 bg-amber-50 rounded-xl border-l-2 border-amber-300">
+                <p className="text-sm text-ink-700 whitespace-pre-wrap break-words">{teamNotes}</p>
+              </div>
+            </div>
+          )}
 
           {/* Status selector */}
           <div>
@@ -271,6 +311,13 @@ export default function SalesRepView({ profile, previewMode, onExitPreview }: Pr
     fetchContacts()
     fetchActivities()
   }, [fetchContacts, fetchActivities])
+
+  // Beim Zurückkehren in den Tab neu laden, damit neue Kommentare und Leads ohne Neuladen erscheinen
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchContacts() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [fetchContacts])
 
   const handleSignOut = async () => {
     await supabase.auth.signOut()
